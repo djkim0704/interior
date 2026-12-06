@@ -1,95 +1,85 @@
-# 인테리어 프로젝트
+# AI 인테리어 설계
 
-사진 → 평면도/무드 분석(Gemini) → 인테리어 추천을 제공하는 Flask 풀스택 웹앱.
+방 사진 한 장으로 **2D 평면도와 3D 공간**을 만들고, 원하는 분위기에 맞는 가구를 **실제 치수**로 배치해 추천하는 웹 서비스입니다.
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-000000?style=flat&logo=flask&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini-8E75B2?style=flat&logo=googlegemini&logoColor=white)
+![CLIP](https://img.shields.io/badge/CLIP-412991?style=flat)
+![three.js](https://img.shields.io/badge/three.js-000000?style=flat&logo=threedotjs&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat&logo=githubactions&logoColor=white)
+
+<img src="docs/images/int-3d1.jpg" width="640" />
+
+*방 사진으로 만든 3D 공간 (3.20m × 4.00m)*
+
+- **기간**: 2026.06 ~ 진행 중
+- **인원**: 4명
+- **특허**: 입체화 속성을 포함하는 가구 벡터 및 공통 공간 데이터를 이용한 인공지능 기반 인테리어 설계 방법 및 시스템 (출원 준비 중)
+
+## 주요 기능
+
+| 기능 | 설명 |
+| --- | --- |
+| 평면도 생성 | 방 사진과 방 치수로 2D 평면도(SVG) 생성 |
+| 3D 미리보기 | 같은 평면도 SVG를 돌출시켜 3D 공간으로 보여 줌 (3D 생성용 AI 호출 없음) |
+| 평면도 편집 | 가구 드래그, 우클릭 90° 회전, 정보 툴팁 |
+| 분위기 검색 | 문장으로 원하는 분위기를 적으면 CLIP으로 비슷한 인테리어 사진 검색 |
+| 가구 추천 | 쇼핑 검색 결과에서 상품 실측 크기를 찾아 방에 맞는 가구로 교체 |
+
+## 핵심 구현
+
+### 1. 가구 SVG 하나로 2D와 3D를 함께 만들기 (특허 핵심 방식)
+
+- **문제**: 3D를 만들려면 가구별 치수·높이표를 코드에 하드코딩해야 했음
+- **해결**: 2D 그림을 요청할 때 도형별 높이(`data-z0`·`data-z1`)·둥글기·다리를 함께 받아 three.js `SVGLoader`로 돌출. 하드코딩한 치수·높이표 삭제
+- **결과**: 2D와 3D가 같은 데이터를 읽고, 3D 생성에 추가 API 호출 없음
+
+### 2. 상품 실측 크기 찾기
+
+- **문제**: 쇼핑 검색 API가 상품 크기를 주지 않아 가구를 실제 치수로 배치할 수 없었음
+- **해결**: 상품 제목의 치수를 파싱(축 라벨, cm 환산, 침대 규격, 단독 숫자)하고, 이후 제목 → 상품 페이지 → 사진 속 치수표 → Gemini 사진 추정 순서로 찾음. 찾은 곳은 `dimension_source`에 기록하고, 못 찾으면 지어내지 않음
+- **결과**: 상품 160개 기준 크기 인식률 **38% → 100%** (카테고리 평균값은 실측이 아니라서 이후 제거)
+
+### 3. AI 출력은 후보값으로만 쓰기
+
+- Gemini 출력을 바로 쓰지 않고 범위와 관계를 검사한 뒤 실제 방 치수로 변환
+- Florence 물체 탐지 결과를 근거로 넣고, 가구 종류별 신뢰도 기준을 적용해 사진에 없는 가구를 빈 사각형으로 채우지 않음
+- 값의 출처(AI, 시스템, 사용자)를 구분해 사용자가 고친 가구는 자동 보정에서 고정
+
+### 4. 단일 레포와 CI
+
+- 따로 있던 frontend · backend · model1 · model2 · mood_pipeline 을 한 레포로 합치고 프롬프트를 파일로 분리
+- PR과 main 푸시마다 Docker 이미지 안에서 pytest를 돌리고, 통과하면 GHCR에 이미지 업로드
+
+## 구조
+
+![시스템 구조도](docs/images/interior-arch.jpg)
+
+모든 단계가 하나의 **Scene Graph**(가구 이름표, 위치, 크기, 방향, 출처)를 읽고 씁니다. 평면도 생성만 AI를 부르고, 편집·추천·3D는 이 데이터를 바꾸거나 읽기만 합니다.
 
 ```
 interior/
-├── frontend/      # 화면 (Jinja2 템플릿 + static css/js) — Flask가 렌더링
-├── backend/       # Flask 서버 (app.py = API + 화면 + 세션 한 곳에)
-├── model1/        # 사진 → 2D 평면도 (Gemini) — 폴백 경로, 역할별 모듈로 분리
-├── model2/        # 사진 → 평면도 SVG (web_floorplan.py = 현재 기본) + 무드 특징 추출
-├── mood_pipeline/ # 루트 공용 패키지 (config, gemini_extract, rule_based_svg)
-├── mood_search_v1/ # 무드 검색 (CLIP) — backend /mood-search 가 쓰는 구현
-├── prompts/       # 모든 Gemini 프롬프트(*.txt) — model1·mood_pipeline 공유
-├── tests/         # unittest (루트에서 실행)
-├── images/ data/ mood_library/ output/   # 데이터·산출물
-├── requirements.txt        # 통합 의존성 (가상환경 하나)
-└── .env                    # API 키 (.env.example 복사해서 작성)
+├── backend/        # Flask 서버 (API + 화면)
+├── frontend/       # Jinja2 템플릿, static css/js
+├── model1/         # 사진 → 2D 평면도 (폴백 경로)
+├── model2/         # 사진 → 평면도 SVG (기본), 상품 치수
+├── mood_search_v1/ # CLIP 분위기 검색
+├── prompts/        # Gemini 프롬프트 (*.txt)
+└── tests/
 ```
 
-> **구조는 Flask 하나로 프론트+백엔드를 다 처리하는 풀스택 모놀리식**입니다.
-> `app.py`를 실행하면 API와 화면이 함께 뜨며, 프론트를 따로 실행하지 않습니다.
-> (React처럼 별도 프론트 서버 없음 → Docker도 불필요)
+자세한 구조와 환경변수는 [REPO_STRUCTURE.md](REPO_STRUCTURE.md)에 있습니다.
 
----
+## 실행 방법
 
-## 1. 준비
-
-`.env` 파일에 API 키를 넣습니다.
-```powershell
-Copy-Item .env.example .env
-# .env 를 열어 GEMINI_API_KEY / NAVER_CLIENT_ID / NAVER_CLIENT_SECRET 채우기
-```
-- `GEMINI_API_KEY` — https://aistudio.google.com/apikey (model1/model2 필수)
-- `SERPAPI_API_KEY` — https://serpapi.com/manage-api-key (가구 추천용, 없으면 그 기능만 비활성)
-- 모델명·옵션(`GEMINI_ANALYSIS_MODEL`, `GEMINI_LAYOUT_MODEL` 등)은 선택 —
-  `.env`에 넣으면 코드 수정 없이 덮어쓸 수 있습니다. 자세한 목록은 [REPO_STRUCTURE.md](REPO_STRUCTURE.md#환경변수-env).
-
-> **가상환경(venv)은 git에 포함하지 않습니다.** 아래 방법으로 각자 생성하세요.
-
-> **무드 검색용 사진**: 무드 라이브러리 임베딩은 저장소에 들어 있습니다. 원본 사진만
-> 전달받아 `images/final/`에 넣으면 기다림 없이 바로 무드 검색이 됩니다.
-
----
-
-## 2. 실행 (Windows / PowerShell)
-
-```powershell
-cd interior
-python -m venv venv                 # 최초 1회
-venv\Scripts\activate
-pip install -r requirements.txt     # 최초 1회 (torch 등, 수 분)
-
-# 웹 서버 실행
-cd backend
-python app.py
-```
-> `activate`에서 실행 차단 오류 시 1회: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
-
----
-
-## 3. 접속 / 종료
-
-- 브라우저: **http://127.0.0.1:5000**
-- 종료: 터미널에서 `Ctrl + C`
-
----
-
-## 4. 모델 스크립트 (CLI)
-
-웹앱과 별개로 모델을 직접 돌릴 때. **반드시 루트에서** 실행 (mood_pipeline import 때문).
-가상환경은 위에서 만든 것을 activate한 상태로.
-
-```powershell
-# 사진 → 평면도 (구 경로 python model1\interior_to_floorplan.py 도 그대로 동작)
-python -m model1.cli --help
-
-# 무드 특징 추출 + UMAP
-python model2/run_gemini_features.py --help
-
+```bash
+cp .env.example .env        # GEMINI_API_KEY 등 입력
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cd backend && python app.py  # http://127.0.0.1:5000
 ```
 
----
-
-## 참고
-
-- 무드 검색(프롬프트→유사 이미지 CLIP 검색)은 `mood_search_v1/search.py` 구현이 backend `/mood-search`에서 쓰입니다.
-  (같은 기능의 옛 사본이던 `mood_pipeline/search.py`는 삭제됨)
-- `model2/notebooks/06_gemini_features.ipynb` 는 실험용이며 **현재 실행 불가**입니다.
-  없는 모듈(`mood_pipeline/prompt_floorplan.py`)과 없는 함수(`resolve_recommended_image`,
-  `render_rule_based_floorplan`, `plot_rule_based_floorplan`), 없는 파일(`requirements-ml.txt`,
-  `requirements-gemini.txt`)에 의존합니다. 되살리려면 셀을 새로 써야 합니다.
-- 테스트: 루트에서 `python -m pytest tests` 또는 `set PYTHONPATH=. && python tests\test_floorplan_edit.py`
-  (`tests/`의 일부 파일은 sys.path 설정이 없어 루트가 import 경로에 있어야 합니다.)
-- 실행 규칙 요약: **웹 서버는 `backend/`에서, 모델 스크립트는 루트에서.**
-- 자세한 재구조화 기록은 [REPO_STRUCTURE.md](REPO_STRUCTURE.md) 참고.
+- 웹 서버는 `backend/`에서, 모델 스크립트(`python -m model1.cli --help`)는 루트에서 실행합니다.
+- 테스트: 루트에서 `python -m pytest tests`
