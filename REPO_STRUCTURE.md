@@ -162,3 +162,17 @@ python model2/topdown_experiment/run.py room.jpg   # 방 구조 분석 실험
 
 python -m pytest tests
 
+
+
+## 참고 (이전 README에서 옮김)
+
+- 무드 검색(프롬프트→유사 이미지 CLIP 검색)은 `mood_search_v1/search.py` 구현이 backend `/mood-search`에서 쓰입니다.
+  (같은 기능의 옛 사본이던 `mood_pipeline/search.py`는 삭제됨)
+- `model2/notebooks/06_gemini_features.ipynb` 는 실험용이며 **현재 실행 불가**입니다.
+  없는 모듈(`mood_pipeline/prompt_floorplan.py`)과 없는 함수(`resolve_recommended_image`,
+  `render_rule_based_floorplan`, `plot_rule_based_floorplan`), 없는 파일(`requirements-ml.txt`,
+  `requirements-gemini.txt`)에 의존합니다. 되살리려면 셀을 새로 써야 합니다.
+- 테스트: 루트에서 `python -m pytest tests` 또는 `set PYTHONPATH=. && python tests\test_floorplan_edit.py`
+  (`tests/`의 일부 파일은 sys.path 설정이 없어 루트가 import 경로에 있어야 합니다.)
+- 실행 규칙 요약: **웹 서버는 `backend/`에서, 모델 스크립트는 루트에서.**
+- 자세한 재구조화 기록은 [REPO_STRUCTURE.md](REPO_STRUCTURE.md) 참고.
