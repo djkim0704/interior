@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
+import { covers, leafSurface, nearestStem } from "./plant_leaf.js";
 
 // ── 색 유틸 ────────────────────────────────────────────────
 // 면마다 광원 계산을 하는 대신, 같은 색의 명도만 바꿔 부재를 구분한다.
@@ -263,6 +264,30 @@ function strokeRod(path, node, style, toLocal, scale, H) {
   };
 }
 
+// 식물 줄기는 다리와 반대로 화분(가운데)이 아래, 바깥 끝이 위다
+function toStem(rod) {
+  return { ...rod, z0: rod.z1, z1: rod.z0, radius: rod.radius * 0.6, arch: true };
+}
+
+function buildLeaf(shape, stems, drop, color) {
+  const outline = shape.getPoints(8);
+  const tip = nearestStem(outline, stems.map((stem) => {
+    const end = stem.points[stem.points.length - 1];
+    return { x: end.x, y: end.y, height: stem.z0 };
+  }));
+  const surface = leafSurface(outline, tip, tip.height, drop);
+  if (!surface) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
+  geometry.setIndex(surface.indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material(color, 1, { side: THREE.DoubleSide, roughness: 0.8 }));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function buildRod(rod) {
   const group = new THREE.Group();
   const mat = material(rod.color, 1, { roughness: 0.5 });
@@ -272,7 +297,9 @@ function buildRod(rod) {
   }
   const total = lengths[lengths.length - 1];
   const at = (i) => {
-    const t = total > 1e-4 ? lengths[i] / total : 0;
+    const along = total > 1e-4 ? lengths[i] / total : 0;
+    // 줄기는 곧게 오르다가 끝에서 휘어 눕는다
+    const t = rod.arch ? Math.sin((along * Math.PI) / 2) : along;
     return new THREE.Vector3(rod.points[i].x, rod.z1 + (rod.z0 - rod.z1) * t, rod.points[i].y);
   };
   const segments = total > 1e-4
@@ -293,7 +320,7 @@ function buildRod(rod) {
   return group;
 }
 
-function buildSolid(obj) {
+export function buildSolid(obj) {
   const art = obj.art3d;
   const [bx0, by0, bx1, by1] = art.box;
   const sx = obj.w_m / Math.max(bx1 - bx0, 1e-6);
@@ -315,7 +342,7 @@ function buildSolid(obj) {
     // 면이 없는 선은 높이 구간이 있을 때만 막대(다리·기둥)로 세운다
     if (tag === "line" || tag === "polyline" || !style.fill || style.fill === "none" || style.fill === "transparent") {
       const rod = strokeRod(path, node, style, toLocal, (sx + sy) / 2, H);
-      if (rod) rods.push(rod);
+      if (rod) rods.push(obj.type === "plant" ? toStem(rod) : rod);
       return;
     }
     const opacity = (style.opacity ?? 1) * (style.fillOpacity ?? 1);
@@ -339,6 +366,8 @@ function buildSolid(obj) {
 
   const group = new THREE.Group();
   rods.forEach((rod) => group.add(buildRod(rod)));
+  const stems = rods.filter((rod) => rod.arch);
+  const stemBase = Math.min(...stems.map((stem) => stem.z1));
   const hinted = rods.length > 0 || parts.some((p) => p.z1 !== null);
   if (hinted) {
     // 같은 높이 면이 겹치면 깜박이므로, 나중 도형(2D에서 위에 그린 것)을 아주 조금 올린다
@@ -346,6 +375,14 @@ function buildSolid(obj) {
       // 값을 빠뜨린 도형은 몸체 기둥이 되지 않게 맨 위 무늬로 붙인다
       const z1 = zFrac(p.z1 ?? 1) * H;
       const z0 = p.z1 === null ? z1 : Math.min(zFrac(p.z0 ?? 0) * H, z1);
+      const isPot = () => p.shapes.some((shape) => stems.some((stem) => covers(shape.getPoints(8), stem.points[0])));
+      if (stems.length && p.z1 !== null && z0 >= stemBase && !isPot()) {
+        p.shapes.forEach((shape) => {
+          const leaf = buildLeaf(shape, stems, z1 - z0, p.color);
+          if (leaf) group.add(leaf);
+        });
+        return;
+      }
       const lift = i * 0.0006;
       const decal = z1 - z0 < DECAL_M;
       group.add(extrude(p.shapes, decal ? z1 + lift : z0, (decal ? z1 + DECAL_M : z1) + lift, p.color, p));

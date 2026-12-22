@@ -117,7 +117,12 @@ class Step6WiringTests(unittest.TestCase):
         result = (ROOT / "frontend" / "templates" / "result.html").read_text(
             encoding="utf-8"
         )
-        self.assertIn("url_for('preview_3d')", result)
+        self.assertIn("url_for('panorama')", result)
+        # 내 방 3D 배치는 마지막 화면에서 이어진다
+        panorama = (ROOT / "frontend" / "templates" / "panorama.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("url_for('preview_3d')", panorama)
 
     def test_3d_step_template_autostarts_the_viewer(self) -> None:
         page = (ROOT / "frontend" / "templates" / "preview_3d.html").read_text(

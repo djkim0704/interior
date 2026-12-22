@@ -418,16 +418,16 @@
 
   <div class="result-actions d-flex flex-wrap gap-2">
     {% if not readonly %}
-      {# STEP 5 — 선택이 반영된 AI 입체 SVG와 3D 배치 확인 #}
+      {# STEP 5 — 고른 가구를 빈집 360° 사진에 놓아 본다. 내 방 3D 배치는 그 화면에서 이어진다 #}
       <a
-        href="{{ url_for('preview_3d') }}"
+        href="{{ url_for('panorama') }}"
         class="
           btn
           btn-lg
           btn-hero-start
         "
       >
-        AI 입체 렌더 보기 →
+        빈집에 놓아 보기 →
       </a>
     {% endif %}
 

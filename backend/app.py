@@ -21,7 +21,9 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from PIL import Image
 from ultralytics import YOLO
+from werkzeug.exceptions import RequestEntityTooLarge
 
 import ai_backend
 import product_recommendation as furniture_recommender
@@ -5393,6 +5395,270 @@ def preview_3d():
         scene_error=scene_error,
         layout_source=layout_source,
     )
+
+
+# 올린 360° 사진이 없을 때 쓰는 빈방. 카메라 높이는 사진 속 문 높이를
+# 2.05m로 보고 구했고, 모서리는 창 쪽 벽 왼쪽부터 오른쪽으로 돈 순서다
+DEFAULT_PANORAMA = {
+    "file": "panorama/small_empty_room_1_4k.jpg",
+    "hdr": "panorama/small_empty_room_1_1k.hdr",
+    "camera_height": 1.43,
+    "corners": [
+        [0.515, 0.663],
+        [0.705, 0.663],
+        [0.02, 0.6566],
+        [0.2, 0.6566],
+    ],
+}
+
+PANORAMA_MAX_BYTES = 60 * 1024 * 1024
+PANORAMA_MAX_PIXELS = 100_000_000
+# 휴대폰 GPU가 받는 텍스처 한계(보통 4096)에 맞춘다
+PANORAMA_WIDTH = 4096
+
+
+def save_panorama_photo(file) -> str:
+    """360° 사진을 검사하고 줄여서 저장한다. 쓸 수 없으면 ValueError."""
+    if (
+        not file
+        or not file.filename
+    ):
+        raise ValueError(
+            "360° 사진을 선택해 주세요."
+        )
+
+    try:
+        with Image.open(
+            file.stream,
+            formats=("JPEG", "PNG"),
+        ) as photo:
+            width, height = photo.size
+
+            if abs(width / height - 2) > 0.02:
+                raise ValueError(
+                    "가로가 세로의 2배인 "
+                    "360° 사진만 쓸 수 있습니다."
+                )
+
+            if width * height > PANORAMA_MAX_PIXELS:
+                raise ValueError(
+                    "사진이 너무 큽니다."
+                )
+
+            # 새로 저장하면서 집 위치가 담긴 EXIF도 함께 버린다
+            photo = photo.convert("RGB")
+
+    except (
+        OSError,
+        Image.DecompressionBombError,
+    ) as exc:
+        raise ValueError(
+            "JPG/PNG 사진을 읽지 못했습니다."
+        ) from exc
+
+    target = min(
+        width,
+        PANORAMA_WIDTH,
+    )
+    saved_name = (
+        "panorama_"
+        f"{uuid.uuid4().hex[:10]}.jpg"
+    )
+    photo.resize(
+        (target, target // 2)
+    ).save(
+        os.path.join(
+            UPLOAD_DIR,
+            saved_name,
+        ),
+        quality=88,
+    )
+    return saved_name
+
+
+def parse_camera_height(value) -> float:
+    try:
+        height = float(value)
+    except (TypeError, ValueError):
+        height = 0.0
+
+    # nan은 어떤 비교도 참이 아니라서 여기서 함께 걸린다
+    if not 0.5 <= height <= 3.0:
+        raise ValueError(
+            "카메라 높이는 0.5~3m로 "
+            "입력해 주세요."
+        )
+
+    return height
+
+
+def parse_floor_corners(value) -> list:
+    """사진에서 찍은 바닥 모서리 [u, v] 네 개. v는 지평선(0.5)보다 아래다."""
+    try:
+        corners = [
+            [float(u), float(v)]
+            for u, v in json.loads(value)
+        ]
+    except (TypeError, ValueError):
+        corners = []
+
+    if (
+        len(corners) != 4
+        or not all(
+            0 <= u <= 1
+            and 0.5 < v <= 1
+            for u, v in corners
+        )
+    ):
+        raise ValueError(
+            "바닥 모서리 네 곳을 "
+            "다시 찍어 주세요."
+        )
+
+    return corners
+
+
+@app.route(
+    "/panorama",
+    methods=["GET", "POST"],
+)
+def panorama():
+    """마지막 화면. 빈집 360° 사진에 배치한 가구를 놓는다.
+
+    사진과 바닥 모서리도 이 주소로 받는다. 만든 배치가 없으면 예시 가구를,
+    올린 사진이 없으면 기본 빈방을 쓴다.
+    """
+    error = None
+
+    if request.method == "POST":
+        # 본문을 읽기 전에 정해야 Content-Length가 없는 요청도 막힌다
+        request.max_content_length = PANORAMA_MAX_BYTES
+        try:
+            if "corners" in request.form:
+                if "panorama" not in session:
+                    raise ValueError(
+                        "360° 사진을 먼저 올려 주세요."
+                    )
+                session["panorama"] = {
+                    **session["panorama"],
+                    "corners": parse_floor_corners(
+                        request.form["corners"]
+                    ),
+                }
+            else:
+                height = parse_camera_height(
+                    request.form.get(
+                        "camera_height"
+                    )
+                )
+                saved_name = save_panorama_photo(
+                    request.files.get("photo")
+                )
+                previous = session.get("panorama")
+                if previous:
+                    Path(
+                        UPLOAD_DIR,
+                        previous["file"],
+                    ).unlink(missing_ok=True)
+                session["panorama"] = {
+                    "file": saved_name,
+                    "camera_height": height,
+                    "corners": None,
+                }
+
+            return redirect(
+                url_for("panorama")
+            )
+
+        except RequestEntityTooLarge:
+            error = (
+                "60MB 이하 사진만 "
+                "올릴 수 있습니다."
+            )
+
+        except ValueError as exc:
+            error = str(exc)
+
+    uploaded = session.get("panorama")
+    if uploaded and not os.path.isfile(
+        os.path.join(
+            UPLOAD_DIR,
+            uploaded["file"],
+        )
+    ):
+        session.pop("panorama")
+        uploaded = None
+
+    spec = (
+        {
+            **uploaded,
+            "file": f"uploads/{uploaded['file']}",
+        }
+        if uploaded
+        else DEFAULT_PANORAMA
+    )
+
+    scene_3d = None
+    layout_path = None
+
+    if "uploaded_file" in session:
+        layout_path, _ = (
+            resolve_final_layout_path()
+        )
+
+    if layout_path:
+        try:
+            layout = json.loads(
+                Path(
+                    layout_path
+                ).read_text(
+                    encoding="utf-8"
+                )
+            )
+            plan, _ = (
+                current_room_plan()
+            )
+            with floorplan_generation_lock:
+                scene_3d = floorplan_3d.build_scene(
+                    layout,
+                    plan,
+                )
+            if not scene_3d.get("objects"):
+                scene_3d = None
+
+        except Exception as exc:
+            print(
+                "[panorama] "
+                f"씬 생성 실패, 예시로 표시: {exc}"
+            )
+
+    return render_template(
+        "panorama.html",
+        scene_3d=scene_3d,
+        error=error,
+        uploaded=bool(uploaded),
+        panorama_data={
+            "image": url_for(
+                "static",
+                filename=spec["file"],
+            ),
+            "hdr": (
+                url_for(
+                    "static",
+                    filename=spec["hdr"],
+                )
+                if spec.get("hdr")
+                else None
+            ),
+            "camera_height": spec["camera_height"],
+            "corners": (
+                None
+                if uploaded
+                and "recalibrate" in request.args
+                else spec["corners"]
+            ),
+        },
+    ), 400 if error else 200
 
 
 @app.route(

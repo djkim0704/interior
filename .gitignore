@@ -68,3 +68,4 @@ images/final/*
 output/metrics/
 output/gemini_replay/
 output/eval/
+node_modules/

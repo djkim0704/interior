@@ -107,6 +107,10 @@ venv/bin/python backend/app.py
 
 http://127.0.0.1:5000 에서 열린다. `debug=True`라 `.py` 수정은 자동 반영된다.
 
+`frontend/ts/*.ts`(360° 화면)는 `npm install && npm run build`로 `frontend/static/js/`에
+컴파일해 함께 커밋한다. 같은 이름의 `.js`를 직접 고치면 다음 빌드에서 사라진다.
+계산 테스트는 `npm test`로 돌린다.
+
 ---
 
 ## 5. 저장소에 없는 데이터
