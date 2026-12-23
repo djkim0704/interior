@@ -98,7 +98,7 @@ tests/fixtures/rooms/<방 이름>/
   22번 들어간 방 하나가 평균을 좌우하므로, 아래 표는 모두 중복을 뺀 값이다.
 - **방 집합이 같다.** 세 결과 모두 같은 13개 방이다(`resummarize --only-names-from`).
 - **출처**
-  - 기존: [baseline_cached_dedup.json](baseline_cached_dedup.json). 커밋 `593adf0`의 산출물이다.
+  - 기존: [baseline_cached_dedup.json](baseline_cached_dedup.json). 커밋 `c0372c6`의 산출물이다.
   - 1단계: [phase1_cached_rebuild_dedup.json](phase1_cached_rebuild_dedup.json)
   - 2단계: [phase2_cached_rebuild.json](phase2_cached_rebuild.json)
   - 중복을 포함한 원래 측정값은 `baseline_cached.json`, `phase1_cached_rebuild.json`에 참고용으로 남겨 둔다.
