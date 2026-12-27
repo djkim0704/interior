@@ -191,6 +191,48 @@ function footprintArea(shapes) {
   return area;
 }
 
+// 등갓은 위에서 보면 원이라 그대로 밀어 올리면 원기둥이 된다. 조명 그림에서 아주 둥글다고
+// 적힌(data-soft) 원은 z0~z1 사이에 들어가는 공으로 세운다
+const LAMP_ROUND_SOFT = 0.8;
+function lampGlobe(obj, part, z0, z1) {
+  const isLamp = obj.type === "lamp" || (obj.type === "unknown" && obj.base_m >= 1); // 천장 조명은 종류가 unknown으로 온다
+  if (!isLamp || part.soft < LAMP_ROUND_SOFT || part.shapes.length !== 1 || z1 - z0 < 0.05) return null;
+  const box = new THREE.Box2().setFromPoints(part.shapes[0].getPoints());
+  const size = box.getSize(new THREE.Vector2());
+  const center = box.getCenter(new THREE.Vector2());
+  // 원·타원은 외접 사각형의 약 78.5%를 채운다. 네모난 갓은 원래대로 세운다
+  if (Math.abs(part.area / (size.x * size.y) - Math.PI / 4) > 0.03) return null;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 40, 24), material(part.color, 1, { roughness: 0.9 }));
+  mesh.scale.set(size.x, z1 - z0, size.y);
+  mesh.position.set(center.x, (z0 + z1) / 2, center.y);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// 벽에 붙는 창문. 상자로 세우면 벽에서 튀어나와 어색해서 얇은 틀과 유리로만 그린다
+const WINDOW_FRAME_M = 0.05;
+function buildWindow(w, h) {
+  const group = new THREE.Group();
+  // 벽처럼 방 안쪽에서만 보이는 면이라, 밖에서 볼 때 창틀만 공중에 남지 않는다
+  const frame = new THREE.MeshBasicMaterial({ color: "#f1eee7" });
+  const bar = (bw, bh, x, y) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), frame);
+    mesh.position.set(x, y, 0.01);
+    group.add(mesh);
+  };
+  const f = WINDOW_FRAME_M;
+  bar(w, f, 0, f / 2);
+  bar(w, f, 0, h - f / 2);
+  // 창짝 하나가 1.2m를 넘지 않게 세로 틀로 나눈다
+  const panes = Math.max(1, Math.ceil(w / 1.2));
+  for (let i = 0; i <= panes; i += 1) bar(f, h, -w / 2 + f / 2 + ((w - f) * i) / panes, h / 2);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: "#c9dbe6" }));
+  glass.position.y = h / 2;
+  group.add(glass);
+  return group;
+}
+
 // 도형 하나를 z0~z1(m) 사이 기둥으로 세운다. soft는 모서리 둥글기, taper는 위로 좁아지는 정도
 function extrude(shapes, z0, z1, color, { soft = 0, taper = 0, opacity = 1 } = {}) {
   const height = Math.max(z1 - z0, DECAL_M);
@@ -381,6 +423,11 @@ export function buildSolid(obj) {
           const leaf = buildLeaf(shape, stems, z1 - z0, p.color);
           if (leaf) group.add(leaf);
         });
+        return;
+      }
+      const globe = lampGlobe(obj, p, z0, z1);
+      if (globe) {
+        group.add(globe);
         return;
       }
       const lift = i * 0.0006;
@@ -638,9 +685,17 @@ class Floorplan3D {
     const failedViews = new Set(this.data.views_failed || []);
 
     this.data.objects.forEach((obj) => {
-      // 문·창문은 3D에 세우지 않는다. 기본 상자 모양이 오히려 방을 어색하게 보이게 해서
+      // 문은 3D에 세우지 않는다. 기본 상자 모양이 오히려 방을 어색하게 보이게 해서
       // 위치 확인은 2D 평면도로 한다(배치 계산의 문 앞 비우기는 서버에서 그대로 한다)
-      if (obj.type === "door" || obj.type === "window") return;
+      if (obj.type === "door") return;
+      if (obj.type === "window") {
+        const base = Math.min(obj.base_m, this.data.room.ceiling_m);
+        const pane = buildWindow(obj.w_m, Math.min(obj.height_m, this.data.room.ceiling_m - base));
+        pane.position.set(obj.cx - w / 2, base, obj.cy - d / 2);
+        pane.rotation.y = -THREE.MathUtils.degToRad(obj.rotation_deg);
+        this.furnitureGroup.add(pane); // 고르거나 옮기지 않으므로 pickables에는 넣지 않는다
+        return;
+      }
       // 모양은 2D SVG 돌출(아래)이 기본이다. Gemini 부품 목록이 있으면 그것을 쓴다.
       // 손으로 짠 기본 모양은 없다. node는 고르기·끌기 판정용 상자로, 보이지 않는다
       const own = (this.data.object_parts || {})[obj.id];
