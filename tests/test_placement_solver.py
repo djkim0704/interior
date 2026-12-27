@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
 
 from evaluation import metrics  # noqa: E402
 from model2 import placement_solver, scene_graph  # noqa: E402
+from model2.topdown_experiment.layout_solver import solve_layout  # noqa: E402
 
 
 def _graph(objects: list[dict], width: float = 4.0, depth: float = 4.0) -> dict:
@@ -169,6 +170,50 @@ class IntegrationTests(unittest.TestCase):
             placement_solver.overlap(placement_solver._corners(bed), placement_solver._corners(product)),
             0.0,
         )
+
+
+class PhotoRelationTests(unittest.TestCase):
+    """사진에서 협탁은 침대 오른쪽, 스탠드는 협탁 위, 조명은 천장에 있던 방."""
+
+    def _bedroom(self) -> dict:
+        return _graph(
+            [
+                {"id": "bed", "type": "bed", "cx": 1.44, "cy": 1.05, "w_m": 1.86, "d_m": 2.1, "h_m": 0.7, "wall": "top",
+                 "relations": [{"type": "left_of", "target": "stand"}]},
+                {"id": "wardrobe", "type": "wardrobe", "cx": 2.9, "cy": 1.8, "w_m": 3.2, "d_m": 0.58, "h_m": 2.3,
+                 "wall": "right", "rotation_deg": 90.0},
+                {"id": "stand", "type": "nightstand", "cx": 2.1, "cy": 0.26, "w_m": 0.42, "d_m": 0.52, "h_m": 0.45, "wall": "top",
+                 "relations": [{"type": "right_of", "target": "bed"}]},
+                {"id": "lamp", "type": "lamp", "cx": 2.5, "cy": 1.4, "w_m": 0.3, "d_m": 0.3, "h_m": 0.4, "base_m": 0.45},
+                {"id": "pendant", "type": "unknown", "cx": 1.66, "cy": 1.5, "w_m": 0.7, "d_m": 0.88, "h_m": 0.5, "base_m": 1.3},
+            ],
+            width=3.2,
+        )
+
+    def test_nightstand_stays_on_its_side_and_bed_makes_room(self) -> None:
+        objects = _by_id(placement_solver.solve(self._bedroom()))
+        bed, stand, wardrobe = objects["bed"], objects["stand"], objects["wardrobe"]
+        self.assertGreaterEqual(stand["cx"] - stand["w_m"] / 2, bed["cx"] + bed["w_m"] / 2 - 1e-6)
+        self.assertLessEqual(stand["cx"] + stand["w_m"] / 2, wardrobe["cx"] - wardrobe["d_m"] / 2 + 1e-6)
+
+    def test_ceiling_light_is_not_floor_furniture(self) -> None:
+        pendant = _by_id(placement_solver.solve(self._bedroom()))["pendant"]
+        self.assertEqual((pendant["cx"], pendant["cy"]), (1.66, 1.5))
+
+    def test_lamp_follows_its_nightstand_unless_user_placed_it(self) -> None:
+        objects = _by_id(placement_solver.solve(self._bedroom()))
+        self.assertEqual((objects["lamp"]["cx"], objects["lamp"]["cy"]), (objects["stand"]["cx"], objects["stand"]["cy"]))
+        graph = self._bedroom()
+        _by_id(graph)["lamp"]["source"] = "user"
+        self.assertEqual(_by_id(placement_solver.solve(graph))["lamp"]["cx"], 2.5)
+
+    def test_first_pass_keeps_relation_without_pulling_furniture_together(self) -> None:
+        base = {"width": 0.2, "depth": 0.2, "wall_anchors": []}
+        layout = solve_layout({"objects": [
+            {**base, "id": "tv", "category": "tv_stand", "x": 0.5, "y": 0.15, "relations": []},
+            {**base, "id": "bed", "category": "bed", "x": 0.5, "y": 0.8, "relations": [{"type": "below", "target": "tv"}]},
+        ]})
+        self.assertEqual(layout["objects"][1]["y"], 0.8)
 
 
 if __name__ == "__main__":
