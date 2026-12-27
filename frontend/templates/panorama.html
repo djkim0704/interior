@@ -37,6 +37,7 @@
 
   {% if panorama_data.corners %}
   <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="panorama360Guide" aria-pressed="false">1m 기준선</button>
+  <button type="button" class="btn btn-sm btn-outline-dark mb-2" id="panorama360Rotate" disabled title="고른 가구를 90° 돌립니다 (R 키)">↻ 회전</button>
   {% if uploaded %}
   <a href="{{ url_for('panorama', recalibrate=1) }}" class="btn btn-sm btn-outline-secondary mb-2">바닥 모서리 다시 찍기</a>
   {% endif %}

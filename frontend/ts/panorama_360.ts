@@ -129,6 +129,7 @@ class Panorama360 {
   /** 측정용: 지금까지 그린 횟수 */
   frames = 0;
   onHover: (obj: SceneObject | null) => void = () => {};
+  onSelect: (obj: SceneObject | null) => void = () => {};
 
   private readonly scene = new THREE.Scene();
   private readonly roomGroup = new THREE.Group();
@@ -136,6 +137,8 @@ class Panorama360 {
   private readonly items: Item[] = [];
   private readonly raycaster = new THREE.Raycaster();
   private guide?: THREE.Object3D;
+  private selected: Item | null = null;
+  private outline?: THREE.LineSegments;
   private onCorner?: (point: PhotoPoint) => void;
   private yaw = 0;
   private pitch = -0.32;
@@ -294,6 +297,37 @@ class Panorama360 {
     };
   }
 
+  private select(item: Item | null): void {
+    if (item === this.selected) return;
+    this.outline?.removeFromParent();
+    this.outline?.geometry.dispose();
+    this.selected = item;
+    if (item) {
+      const { w_m, d_m, height_m } = item.obj;
+      this.outline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(w_m, height_m, d_m)),
+        new THREE.LineBasicMaterial({ color: "#ff5a1f", toneMapped: false }),
+      );
+      this.outline.position.y = height_m / 2;
+      this.outline.raycast = () => {};
+      item.group.add(this.outline);
+    }
+    this.requestRender();
+    this.onSelect(item && item.obj);
+  }
+
+  /** 고른 가구를 위에서 봐서 시계방향으로 90° 돌린다. 벽을 뚫게 되면 방 안으로 민다 */
+  rotateSelected(): void {
+    if (!this.selected) return;
+    const { obj, group } = this.selected;
+    obj.rotation_deg = (obj.rotation_deg + 90) % 360;
+    group.rotation.y = -THREE.MathUtils.degToRad(obj.rotation_deg);
+    const [x, z] = clampToRoom(group.position.x, group.position.z, halfExtents(obj), this.room);
+    group.position.set(x, obj.base_m, z);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.requestRender();
+  }
+
   toggleGuide(): boolean {
     if (!this.guide) return false;
     this.guide.visible = !this.guide.visible;
@@ -372,6 +406,7 @@ class Panorama360 {
       pressed = { x: event.clientX, y: event.clientY };
       this.aim(event);
       const item = this.pick();
+      if (item) this.select(item);
       const hitY = item ? this.raycaster.intersectObject(item.group, true)[0].point.y : 0;
       const start = item ? this.pointAt(hitY) : null;
       drag = { x: event.clientX, y: event.clientY, item, height: hitY, offset: item && start ? item.group.position.clone().sub(start) : null };
@@ -405,8 +440,13 @@ class Panorama360 {
     });
     const end = () => { drag = null; };
     canvas.addEventListener("pointerup", (event) => {
+      const onFurniture = Boolean(drag?.item);
       end();
-      if (!this.onCorner || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) return;
+      if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) return;
+      if (!this.onCorner) {
+        if (!onFurniture) this.select(null);
+        return;
+      }
       this.aim(event);
       const { x, y, z } = this.raycaster.ray.direction;
       const v = 0.5 - Math.asin(y) / Math.PI;
@@ -476,8 +516,8 @@ async function init(): Promise<void> {
       : await (await fetch(host.dataset.sampleUrl!)).json();
     viewer.furnish(room, light, data);
     const size = `방 크기 약 ${(room.right - room.left).toFixed(1)}m × ${(room.back - room.front).toFixed(1)}m.`;
-    const help = viewer.furnitureCount
-      ? `${size} 끌어서 둘러보고, 가구를 끌면 옮겨집니다.`
+    let help = viewer.furnitureCount
+      ? `${size} 끌어서 둘러보고, 가구를 누르면 옮기거나 돌릴 수 있습니다.`
       : "놓을 수 있는 가구가 없습니다. 배치 확인 화면에서 가구 그림이 만들어졌는지 확인해 주세요.";
     status.textContent = help;
     viewer.onHover = (obj) => {
@@ -485,6 +525,19 @@ async function init(): Promise<void> {
         ? `${obj.label}: 가로 ${obj.w_m.toFixed(2)}m × 깊이 ${obj.d_m.toFixed(2)}m × 높이 ${obj.height_m.toFixed(2)}m`
         : help;
     };
+    const idle = help;
+    const rotate = document.getElementById("panorama360Rotate") as HTMLButtonElement | null;
+    viewer.onSelect = (obj) => {
+      if (rotate) rotate.disabled = !obj;
+      help = obj ? `고른 가구: ${obj.label}. 끌어서 옮기고, 회전 버튼이나 R 키로 90° 돌립니다.` : idle;
+      status.textContent = help;
+    };
+    rotate?.addEventListener("click", () => viewer.rotateSelected());
+    window.addEventListener("keydown", (event) => {
+      // 한글 자판에서도 되게 글자 대신 자판 위치로 본다. 새로고침(⌘R)은 건드리지 않는다
+      if (event.code !== "KeyR" || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement) return;
+      viewer.rotateSelected();
+    });
     const button = document.getElementById("panorama360Guide");
     button?.addEventListener("click", () => {
       const on = viewer.toggleGuide();
