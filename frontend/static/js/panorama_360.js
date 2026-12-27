@@ -178,11 +178,18 @@ class Panorama360 {
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         this.scene.environment = pmrem.fromEquirectangular(light).texture;
         pmrem.dispose();
+        // HDR은 창이 아주 밝아 흰 가구가 사진 속 벽보다 하얗게 뜬다. 일반 사진은 이미 어두워 그대로 쓴다
+        const fill = light === this.scene.background ? 1 : 0.45;
         if (light !== this.scene.background)
             light.dispose();
         this.addWindowLight(direction);
         this.addFloor();
         this.addFurniture(data);
+        this.items.forEach(({ group }) => group.traverse((node) => {
+            const material = node.material;
+            [material].flat().forEach((m) => { if (m instanceof THREE.MeshStandardMaterial)
+                m.envMapIntensity = fill; });
+        }));
         this.renderer.shadowMap.needsUpdate = true;
         if (this.raw)
             this.loop();
@@ -208,7 +215,7 @@ class Panorama360 {
         // 방향은 사진에서 구하고, 거리는 창 쪽 벽까지로 둔다. 창 전체에서 들어오는 빛을
         // 점 하나로 줄인 것이라 높이는 창 위쪽으로 정했다(낮으면 그림자가 끝없이 길어진다)
         const flat = new THREE.Vector3(direction.x, 0, direction.z).normalize().multiplyScalar(-this.room.front);
-        const light = new THREE.SpotLight("#fff4e6", 14, 0, 1.25, 0.6, 1.6);
+        const light = new THREE.SpotLight("#fff4e6", 5, 0, 1.25, 0.6, 1.6);
         light.position.set(flat.x, LIGHT_HEIGHT, flat.z);
         light.target.position.set(-flat.x * 0.2, 0, -flat.z * 0.2);
         light.castShadow = true;
@@ -223,7 +230,7 @@ class Panorama360 {
     /** 바닥은 사진에 이미 있으므로 그림자만 받는 투명한 판을 깐다 */
     addFloor() {
         const { left, right, front, back } = this.room;
-        const floor = new THREE.Mesh(new THREE.PlaneGeometry(right - left, back - front), new THREE.ShadowMaterial({ opacity: 0.34 }));
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(right - left, back - front), new THREE.ShadowMaterial({ opacity: 0.55 }));
         floor.rotation.x = -Math.PI / 2;
         floor.position.set((left + right) / 2, 0, (front + back) / 2);
         floor.receiveShadow = true;
@@ -244,7 +251,7 @@ class Panorama360 {
             if (obj.base_m < 0.05 && obj.height_m > 0.05 && !contactBox.isEmpty()) {
                 const size = contactBox.getSize(new THREE.Vector3());
                 const center = contactBox.getCenter(new THREE.Vector3());
-                const shade = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.18, size.z * 1.18), new THREE.MeshBasicMaterial({ map: contact, color: 0, transparent: true, opacity: 0.5, depthWrite: false }));
+                const shade = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.18, size.z * 1.18), new THREE.MeshBasicMaterial({ map: contact, color: 0, transparent: true, opacity: 0.75, depthWrite: false }));
                 shade.rotation.x = -Math.PI / 2;
                 shade.position.set(center.x, 0.002, center.z);
                 shade.raycast = () => { }; // 가구보다 넓어서 그대로 두면 옆 바닥을 눌러도 가구가 잡힌다
