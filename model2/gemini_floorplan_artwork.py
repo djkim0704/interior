@@ -56,6 +56,9 @@ groups elements sharing the same values):
   0.5 upholstered seat, 1 pillow or cushion).
 - data-taper: 0 to 0.5, how much narrower the top is than the bottom (lamp
   shades, tapered legs). Omit when 0.
+- data-front="round": the part is a disc facing the FRONT of the object (wall
+  fan, wall clock, drum washer door). From above such a disc is a thin rect:
+  draw that rect, and give z0/z1 the bottom and top of the disc.
 - data-only3d="1": structural parts hidden under the top surface that must
   exist in 3D but are not visible from above: table and chair legs, bed legs,
   the pedestal of a stool or lamp. Draw them at their real top-down position;

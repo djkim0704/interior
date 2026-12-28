@@ -282,6 +282,21 @@ function extrude(shapes, z0, z1, color, { soft = 0, taper = 0, opacity = 1 } = {
 }
 
 // 가구 높이 대비 비율. 수납장 위 소품처럼 몸체보다 조금 솟는 값은 살린다
+// 앞에서 봐야 둥근 원판(벽 선풍기·벽시계). 위에서 본 그림은 얇은 사각형이라 그대로 올리면 상자가 된다
+function frontDisc(part, z0, z1) {
+  const box = new THREE.Box2().setFromPoints(part.shapes.flatMap((shape) => shape.getPoints(8)));
+  const size = box.getSize(new THREE.Vector2());
+  const center = box.getCenter(new THREE.Vector2());
+  const geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 40);
+  geometry.rotateX(Math.PI / 2);
+  geometry.scale(size.x, z1 - z0, size.y);
+  const mesh = new THREE.Mesh(geometry, material(part.color, 1, { roughness: 0.6 }));
+  mesh.position.set(center.x, (z0 + z1) / 2, center.y);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function zFrac(value) {
   return Math.min(Math.max(value, 0), 1.6);
 }
@@ -423,6 +438,10 @@ export function buildSolid(obj) {
           const leaf = buildLeaf(shape, stems, z1 - z0, p.color);
           if (leaf) group.add(leaf);
         });
+        return;
+      }
+      if (svgAttr(p.node, "data-front") === "round" && z1 - z0 >= DECAL_M) {
+        group.add(frontDisc(p, z0, z1));
         return;
       }
       const globe = lampGlobe(obj, p, z0, z1);
