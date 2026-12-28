@@ -54,3 +54,12 @@ export function placeInRoom(obj, from, room) {
     const z = room.front + (obj.cy / from.depth_m) * (room.back - room.front);
     return clampToRoom(x, z, halfExtents(obj), room);
 }
+/** 가구 윗면에 올려 둔 물건인지. x·z는 방 좌표의 중심이다 */
+export function restsOn(item, support) {
+    if (item === support || item.obj.base_m < 0.05)
+        return false;
+    if (Math.abs(support.obj.base_m + support.obj.height_m - item.obj.base_m) > 0.15)
+        return false;
+    const [halfX, halfZ] = halfExtents(support.obj);
+    return Math.abs(item.x - support.x) <= halfX && Math.abs(item.z - support.z) <= halfZ;
+}

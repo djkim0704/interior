@@ -86,6 +86,16 @@ class RefineTests(unittest.TestCase):
         objs = {o["id"]: o for o in graph["objects"]}
         self.assertEqual((objs["door_1"]["cx"], objs["product_1"]["w_m"]), (0.0, 1.2))
 
+    def test_bed_turns_only_toward_the_wall_read_from_photo(self) -> None:
+        # 이 단계는 사진을 못 봐서, 벽을 모르는 침대를 돌리면 머리 방향이 사진과 달라진다
+        bed = {"id": "bed_1", "type": "bed", "label": "침대", "cx": 2.0, "cy": 2.0, "w_m": 1.6, "d_m": 2.0, "h_m": 0.5, "rotation_deg": 0}
+        row = {"id": "bed_1", "cx": 1.0, "d_m": 1.8, "h_m": 0.6, "rotation_deg": 270}
+        for wall, expected in (("none", (0, 2.0, 2.0, 0.6)), ("left", (270, 1.0, 1.8, 0.6))):
+            graph = {**_graph(), "objects": [{**bed, "wall": wall}]}
+            refine.apply(graph, [row])
+            done = graph["objects"][0]
+            self.assertEqual((done["rotation_deg"], done["cx"], done["d_m"], done["h_m"]), expected)
+
     def test_same_input_is_cached(self) -> None:
         answer = {"objects": [{"id": "rug_1", "h_m": 0.02}]}
         _, _, first = self._run(answer)

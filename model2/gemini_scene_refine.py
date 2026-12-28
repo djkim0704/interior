@@ -28,6 +28,7 @@ from google.genai import types
 
 from .gemini_furniture_parts import thinking_for
 from .gemini_svg_experiment import _ensure_not_truncated
+from .scene_graph import WALL_ROTATION
 
 REFINE_VERSION = "1"
 FAILURE_COOLDOWN_SECONDS = 10 * 60
@@ -132,6 +133,13 @@ def apply(graph: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, A
         obj = by_id.get(str(row.get("id")))
         if obj is None or not _editable(obj):
             continue
+        rotation = _number(row.get("rotation_deg"))
+        if obj.get("type") == "bed" and rotation is not None:
+            turned = (rotation - float(obj.get("rotation_deg") or 0.0)) % 360
+            if 45 <= turned <= 315 and round(rotation % 360) != WALL_ROTATION.get(str(obj.get("wall"))):
+                # 이 단계는 사진을 못 본다. 침대를 돌리면 방 구성이 사진과 달라지므로
+                # 머리를 사진에서 읽은 벽에 맞추는 경우만 받고, 아니면 돌린 채로 잰 자리와 크기도 버린다
+                row = {k: v for k, v in row.items() if k in {"id", "h_m", "reason_ko"}}
         before = {k: obj.get(k) for k in ("cx", "cy", "w_m", "d_m", "h_m", "rotation_deg")}
         for key in ("w_m", "d_m"):
             value = _number(row.get(key))

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clampToRoom, floorEdgeDistance, halfExtents, placeInRoom, roomFromCorners } from "../static/js/panorama_math.js";
+import { clampToRoom, floorEdgeDistance, halfExtents, placeInRoom, restsOn, roomFromCorners } from "../static/js/panorama_math.js";
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 const room = { left: -1.5, right: 1.5, front: -2, back: 2 };
@@ -49,4 +49,13 @@ test("크기가 다른 방의 가운데는 가운데로 옮겨진다", () => {
   const [x, z] = placeInRoom(obj, { width_m: 4, depth_m: 6 }, room);
   near(x, 0);
   near(z, 0);
+});
+
+test("높이가 맞고 윗면 안에 있는 물건만 올려 둔 것으로 본다", () => {
+  const stand = { obj: { base_m: 0, height_m: 0.5, w_m: 0.4, d_m: 0.6, rotation_deg: 0 }, x: 1, z: 1 };
+  const lamp = (base_m, x) => ({ obj: { base_m, height_m: 0.4, w_m: 0.3, d_m: 0.3, rotation_deg: 0 }, x, z: 1 });
+  assert.ok(restsOn(lamp(0.52, 1.1), stand));
+  assert.ok(!restsOn(lamp(0, 1), stand)); // 바닥에 선 스탠드
+  assert.ok(!restsOn(lamp(0.52, 1.5), stand)); // 옆에 떨어진 조명
+  assert.ok(!restsOn(lamp(1.4, 1), stand)); // 천장 조명
 });
