@@ -65,6 +65,12 @@ groups elements sharing the same values):
   or closed path with a fill). Draw legs, poles and posts as small filled
   rects or circles at their footprint position, never as <line> or
   stroke-only paths: lines have no area and cannot be built in 3D.
+- Plants are the one exception. Draw each STEM as a stroke-only path
+  (fill="none") that starts at the pot centre and ends where its leaves grow,
+  with z0 = pot rim and z1 = the height of that end. Draw each LEAF as its own
+  closed path that touches the end of its stem, with z0/z1 = its lowest and
+  highest point. Split a deeply lobed or fan-shaped leaf into 5-7 separate
+  slim paths spreading from the stem end. Veins are data-3d="skip".
 """.strip()
 
 ARTWORK_PROMPT = """

@@ -25,8 +25,9 @@ from . import scene_render_2d
 SVG_NS = "http://www.w3.org/2000/svg"
 # 기본 모양을 그릴 때의 축척. 화면이 box로 다시 맞추므로 값 자체는 상관없다
 CODE_PX_PER_M = 100.0
-# 조명 효과(그림자·빛)로 보이는 칠. 물체가 아니라 3D에서 세우면 덩어리가 된다
-LIGHT_EFFECT = re.compile(r"shadow|glow|highlight|shine|light", re.I)
+# 조명 효과(그림자·빛)로 보이는 칠. 물체가 아니라 3D에서 세우면 덩어리가 된다.
+# leaf-light는 빛이 아니라 밝은 잎 색이라 남긴다. 빼면 잎이 군데군데 사라진다
+LIGHT_EFFECT = re.compile(r"shadow|glow|highlight|shine|(?<!leaf)(?<!leaf[-_])light", re.I)
 SKIP_TYPES = {"door", "window"}
 
 

@@ -55,6 +55,12 @@ class ObjectSolidTests(unittest.TestCase):
         self.assertIsNotNone(solid)
         self.assertEqual(solid["svg"].count('data-3d="skip"'), 1)
 
+    def test_light_leaf_color_is_not_a_light_effect(self) -> None:
+        for name, skipped in (("gx-leaf-light", 0), ("gx-leaf-highlight", 1), ("gx-soft-light", 1)):
+            art = {"defs": "", "objects": {"sofa_1": {"markup": f'<rect width="10" height="10" fill="url(#{name})"/>'}}}
+            with self.subTest(name):
+                self.assertEqual(art_solid.object_solid(SOFA, art)["svg"].count('data-3d="skip"'), skipped)
+
     def test_malformed_paint_reference(self) -> None:
         art = {"defs": ARTWORK["defs"], "objects": {"sofa_1": {"markup": '<rect width="10" height="10" fill="url(#gx-cush, url(#x))"/>'}}}
         self.assertNotIn("url(", art_solid.object_solid(SOFA, art)["svg"])
