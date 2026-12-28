@@ -1,0 +1,85 @@
+{% extends "layout.html" %}
+
+{% block title %}결 - 빈집에 놓아 보기{% endblock %}
+
+{% block content %}
+<style>
+  #panorama360Box {
+    height: min(76vh, 760px);
+    min-height: 420px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #e8e4dc;
+  }
+  /* 사진 위에서는 손가락이 시선을 돌리므로, 화면을 내릴 자리를 위아래에 남긴다 */
+  @media (max-width: 767px) {
+    #panorama360Box { height: 58vh; }
+  }
+</style>
+
+<div class="container">
+  <h3 class="mb-2">이 집에 가구를 놓아 보세요</h3>
+  <p class="text-muted">
+    {% if scene_3d %}내 방에서 고른 가구를{% else %}예시 가구를{% endif %}
+    {% if uploaded %}올린 360° 사진{% else %}기본 빈방 사진{% endif %}에 놓습니다.
+  </p>
+
+  {% if error %}<p class="text-danger" role="alert">{{ error }}</p>{% endif %}
+
+  {% if panorama_data.corners %}
+  <button type="button" class="btn btn-sm btn-outline-secondary mb-2" id="panorama360Guide" aria-pressed="false">1m 기준선</button>
+  <button type="button" class="btn btn-sm btn-outline-dark mb-2" id="panorama360Rotate" disabled title="고른 가구를 90° 돌립니다 (R 키)">↻ 회전</button>
+  {% if uploaded %}
+  <a href="{{ url_for('panorama', recalibrate=1) }}" class="btn btn-sm btn-outline-secondary mb-2">바닥 모서리 다시 찍기</a>
+  {% endif %}
+  {% else %}
+  <form method="post" id="panorama360Corners"><input type="hidden" name="corners"></form>
+  {% endif %}
+  <p id="panorama360Status" class="small text-muted mb-2" aria-live="polite">불러오는 중…</p>
+  <div
+    id="panorama360Box"
+    class="border mb-3"
+    data-sample-url="{{ url_for('static', filename='panorama/sample_scene.json') }}"
+  ></div>
+
+  <details class="mb-3"{% if error %} open{% endif %}>
+    <summary class="small mb-2">내 360° 사진으로 바꾸기</summary>
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end mb-3">
+      <div class="col-md-6">
+        <label for="panoramaPhoto" class="form-label small">빈집 360° 사진 (가로:세로 2:1, JPG/PNG)</label>
+        <input type="file" class="form-control form-control-sm" id="panoramaPhoto" name="photo" accept=".jpg,.jpeg,.png" required>
+      </div>
+      <div class="col-md-3">
+        <label for="panoramaHeight" class="form-label small">카메라 높이 (m)</label>
+        <input type="number" class="form-control form-control-sm" id="panoramaHeight" name="camera_height" value="1.5" min="0.5" max="3" step="0.01" required>
+      </div>
+      <div class="col-md-3">
+        <button type="submit" class="btn btn-sm btn-dark">사진 올리기</button>
+      </div>
+    </form>
+  </details>
+
+  {% if scene_3d %}
+  <div class="d-flex justify-content-between">
+    <a href="{{ url_for('result') }}" class="btn btn-outline-dark rounded-pill px-4">결과로 돌아가기</a>
+    <a href="{{ url_for('preview_3d') }}" class="btn btn-outline-dark rounded-pill px-4">내 방 배치로 보기</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+  <script type="application/json" id="panorama360Data">{{ panorama_data | tojson }}</script>
+{% if scene_3d %}
+  <script type="application/json" id="panorama360Scene">{{ scene_3d | tojson }}</script>
+{% endif %}
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="{{ url_for('static', filename='js/panorama_360.js') }}"></script>
+{% endblock %}

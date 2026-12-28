@@ -42,10 +42,25 @@ jobs:
       - name: Run tests
         run: docker run --rm -w /app interior:ci python -m pytest tests/ -q
 
+  # 화면 계산(TypeScript) 테스트. 브라우저가 읽는 JS는 빌드 결과를 커밋하므로,
+  # 소스만 고치고 빌드를 빠뜨리면 여기서 걸린다
+  test-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: git diff --exit-code frontend/static/js
+
   # 검사를 통과한 main만 이미지 저장소(GHCR)에 올린다. PR에서는 돌지 않는다.
   # test와 같은 Dockerfile·같은 빌드 캐시를 쓰므로 층을 다시 설치하지 않고 그대로 가져온다
   publish:
-    needs: test
+    needs: [test, test-frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

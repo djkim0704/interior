@@ -17,6 +17,8 @@ ALLOWED_RELATIONS = {
     "aligned_y",
 }
 DEFAULT_GAP = 0.018
+# 바닥에서 이만큼 떠 있으면(천장 조명·벽 선반·TV장 위 TV) 아래에 가구가 있어도 된다
+RAISED_M = 0.3
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -91,14 +93,15 @@ def _relation_position(
     gap: float,
 ) -> tuple[float, float]:
     x, y = float(source["x"]), float(source["y"])
+    # 이미 그쪽에 있으면 그대로 둔다. "아래쪽"은 바로 붙어 있다는 뜻이 아니다
     if relation == "left_of":
-        x = float(target["x"]) - float(target["width"]) / 2 - float(source["width"]) / 2 - gap
+        x = min(x, float(target["x"]) - float(target["width"]) / 2 - float(source["width"]) / 2 - gap)
     elif relation == "right_of":
-        x = float(target["x"]) + float(target["width"]) / 2 + float(source["width"]) / 2 + gap
+        x = max(x, float(target["x"]) + float(target["width"]) / 2 + float(source["width"]) / 2 + gap)
     elif relation == "above":
-        y = float(target["y"]) - float(target["depth"]) / 2 - float(source["depth"]) / 2 - gap
+        y = min(y, float(target["y"]) - float(target["depth"]) / 2 - float(source["depth"]) / 2 - gap)
     elif relation == "below":
-        y = float(target["y"]) + float(target["depth"]) / 2 + float(source["depth"]) / 2 + gap
+        y = max(y, float(target["y"]) + float(target["depth"]) / 2 + float(source["depth"]) / 2 + gap)
     elif relation == "aligned_x":
         x = float(target["x"])
     elif relation == "aligned_y":
@@ -181,6 +184,7 @@ def _resolve_collisions(objects: list[dict[str, Any]], adjustments: list[dict[st
         obj
         for obj in objects
         if str(obj.get("category") or "") not in FLOOR_LAYERS | NON_FLOOR_OBJECTS
+        and float(obj.get("elevation_m") or 0.0) < RAISED_M
     ]
     # 벽에 고정된 큰 가구를 먼저 확정하고 작은/이동 가능한 가구를 나중에 옮긴다.
     movable.sort(
@@ -239,6 +243,9 @@ def solve_layout(layout: dict[str, Any]) -> dict[str, Any]:
             )
 
     _apply_relations(objects)
+    # 충돌을 풀 때 관계("침대는 협탁 왼쪽")로 맞춘 자리를 처음 자리로 되돌리지 않게 한다
+    for obj in objects:
+        obj["_original_x"], obj["_original_y"] = float(obj["x"]), float(obj["y"])
     _resolve_collisions(objects, adjustments)
 
     for obj in objects:

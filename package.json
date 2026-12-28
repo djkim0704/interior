@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p frontend/ts",
+    "test": "tsc -p frontend/ts && node --test frontend/ts/panorama_math.test.mjs frontend/ts/plant_leaf.test.mjs"
+  },
+  "devDependencies": {
+    "@types/three": "0.160.0",
+    "typescript": "^5.6.0"
+  }
+}

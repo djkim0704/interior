@@ -107,6 +107,10 @@ venv/bin/python backend/app.py
 
 http://127.0.0.1:5000 에서 열린다. `debug=True`라 `.py` 수정은 자동 반영된다.
 
+`frontend/ts/*.ts`(360° 화면)는 `npm install && npm run build`로 `frontend/static/js/`에
+컴파일해 함께 커밋한다. 같은 이름의 `.js`를 직접 고치면 다음 빌드에서 사라진다.
+계산 테스트는 `npm test`로 돌린다.
+
 ---
 
 ## 5. 저장소에 없는 데이터
@@ -361,7 +365,7 @@ venv\Scripts\python.exe -m py_compile backend/app.py   # 저장 직후 확인
   나머지는 윗면 무늬로 붙인다.
 - SVGLoader는 `url(#…)` 칠을 못 읽어 서버가 그라데이션을 대표색으로 바꿔 넘긴다. 맞춤 범위(`box`)는
   2D 렌더러와 같은 값이라 2D·3D 외곽이 같다.
-- 세울 SVG가 없는 가구는 바닥 자리 표시만 보인다. 문·창문은 3D에 세우지 않는다.
+- 세울 SVG가 없는 가구는 바닥 자리 표시만 보인다. 문은 3D에 세우지 않고, 창문은 얇은 틀과 유리로만 그린다. 아주 둥근 등갓은 공 모양으로 세운다.
 
 Gemini 부품 목록(`gemini_furniture_parts`, `GEMINI_OBJECT_PARTS`)과 이미지 입체 그림
 (`gemini_furniture_views`, `GEMINI_FURNITURE_VIEWS`)은 예전 방식으로 남아 있고 기본으로 꺼져 있다.

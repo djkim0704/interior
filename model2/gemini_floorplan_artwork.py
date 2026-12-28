@@ -47,6 +47,9 @@ groups elements sharing the same values):
   0-0.75, seat cushions 0.5-0.62; bed frame 0-0.45, mattress 0.45-0.8,
   pillows 0.8-0.92, headboard 0-1; desk/table top 0.94-1; chair seat
   0.48-0.53, chair back 0.53-1; wardrobe or shelf body 0-1.
+- Things standing on a surface may rise above 1, up to 1.6: a 0.36 m monitor on
+  a 0.75 m desk is z0 1.0, z1 1.48. Give monitors, lamps, vases and plants their
+  real height instead of flattening them into the desk or table top.
 - Surface details lying on a part (stitching, wood grain, folds, patterns,
   book spines seen from above) use z0 = z1 = the top of that part.
 - data-soft: 0 to 1, how rounded the edges are (0 crisp wood or metal,

@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { SVGLoader } from "three/addons/loaders/SVGLoader.js";
+import { covers, leafSurface, nearestStem } from "./plant_leaf.js";
 
 // ── 색 유틸 ────────────────────────────────────────────────
 // 면마다 광원 계산을 하는 대신, 같은 색의 명도만 바꿔 부재를 구분한다.
@@ -190,6 +191,48 @@ function footprintArea(shapes) {
   return area;
 }
 
+// 등갓은 위에서 보면 원이라 그대로 밀어 올리면 원기둥이 된다. 조명 그림에서 아주 둥글다고
+// 적힌(data-soft) 원은 z0~z1 사이에 들어가는 공으로 세운다
+const LAMP_ROUND_SOFT = 0.8;
+function lampGlobe(obj, part, z0, z1) {
+  const isLamp = obj.type === "lamp" || (obj.type === "unknown" && obj.base_m >= 1); // 천장 조명은 종류가 unknown으로 온다
+  if (!isLamp || part.soft < LAMP_ROUND_SOFT || part.shapes.length !== 1 || z1 - z0 < 0.05) return null;
+  const box = new THREE.Box2().setFromPoints(part.shapes[0].getPoints());
+  const size = box.getSize(new THREE.Vector2());
+  const center = box.getCenter(new THREE.Vector2());
+  // 원·타원은 외접 사각형의 약 78.5%를 채운다. 네모난 갓은 원래대로 세운다
+  if (Math.abs(part.area / (size.x * size.y) - Math.PI / 4) > 0.03) return null;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 40, 24), material(part.color, 1, { roughness: 0.9 }));
+  mesh.scale.set(size.x, z1 - z0, size.y);
+  mesh.position.set(center.x, (z0 + z1) / 2, center.y);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// 벽에 붙는 창문. 상자로 세우면 벽에서 튀어나와 어색해서 얇은 틀과 유리로만 그린다
+const WINDOW_FRAME_M = 0.05;
+function buildWindow(w, h) {
+  const group = new THREE.Group();
+  // 벽처럼 방 안쪽에서만 보이는 면이라, 밖에서 볼 때 창틀만 공중에 남지 않는다
+  const frame = new THREE.MeshBasicMaterial({ color: "#f1eee7" });
+  const bar = (bw, bh, x, y) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), frame);
+    mesh.position.set(x, y, 0.01);
+    group.add(mesh);
+  };
+  const f = WINDOW_FRAME_M;
+  bar(w, f, 0, f / 2);
+  bar(w, f, 0, h - f / 2);
+  // 창짝 하나가 1.2m를 넘지 않게 세로 틀로 나눈다
+  const panes = Math.max(1, Math.ceil(w / 1.2));
+  for (let i = 0; i <= panes; i += 1) bar(f, h, -w / 2 + f / 2 + ((w - f) * i) / panes, h / 2);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: "#c9dbe6" }));
+  glass.position.y = h / 2;
+  group.add(glass);
+  return group;
+}
+
 // 도형 하나를 z0~z1(m) 사이 기둥으로 세운다. soft는 모서리 둥글기, taper는 위로 좁아지는 정도
 function extrude(shapes, z0, z1, color, { soft = 0, taper = 0, opacity = 1 } = {}) {
   const height = Math.max(z1 - z0, DECAL_M);
@@ -263,6 +306,30 @@ function strokeRod(path, node, style, toLocal, scale, H) {
   };
 }
 
+// 식물 줄기는 다리와 반대로 화분(가운데)이 아래, 바깥 끝이 위다
+function toStem(rod) {
+  return { ...rod, z0: rod.z1, z1: rod.z0, radius: rod.radius * 0.6, arch: true };
+}
+
+function buildLeaf(shape, stems, drop, color) {
+  const outline = shape.getPoints(8);
+  const tip = nearestStem(outline, stems.map((stem) => {
+    const end = stem.points[stem.points.length - 1];
+    return { x: end.x, y: end.y, height: stem.z0 };
+  }));
+  const surface = leafSurface(outline, tip, tip.height, drop);
+  if (!surface) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(surface.positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(surface.uvs, 2));
+  geometry.setIndex(surface.indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material(color, 1, { side: THREE.DoubleSide, roughness: 0.8 }));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 function buildRod(rod) {
   const group = new THREE.Group();
   const mat = material(rod.color, 1, { roughness: 0.5 });
@@ -272,7 +339,9 @@ function buildRod(rod) {
   }
   const total = lengths[lengths.length - 1];
   const at = (i) => {
-    const t = total > 1e-4 ? lengths[i] / total : 0;
+    const along = total > 1e-4 ? lengths[i] / total : 0;
+    // 줄기는 곧게 오르다가 끝에서 휘어 눕는다
+    const t = rod.arch ? Math.sin((along * Math.PI) / 2) : along;
     return new THREE.Vector3(rod.points[i].x, rod.z1 + (rod.z0 - rod.z1) * t, rod.points[i].y);
   };
   const segments = total > 1e-4
@@ -293,7 +362,7 @@ function buildRod(rod) {
   return group;
 }
 
-function buildSolid(obj) {
+export function buildSolid(obj) {
   const art = obj.art3d;
   const [bx0, by0, bx1, by1] = art.box;
   const sx = obj.w_m / Math.max(bx1 - bx0, 1e-6);
@@ -315,7 +384,7 @@ function buildSolid(obj) {
     // 면이 없는 선은 높이 구간이 있을 때만 막대(다리·기둥)로 세운다
     if (tag === "line" || tag === "polyline" || !style.fill || style.fill === "none" || style.fill === "transparent") {
       const rod = strokeRod(path, node, style, toLocal, (sx + sy) / 2, H);
-      if (rod) rods.push(rod);
+      if (rod) rods.push(obj.type === "plant" ? toStem(rod) : rod);
       return;
     }
     const opacity = (style.opacity ?? 1) * (style.fillOpacity ?? 1);
@@ -339,6 +408,8 @@ function buildSolid(obj) {
 
   const group = new THREE.Group();
   rods.forEach((rod) => group.add(buildRod(rod)));
+  const stems = rods.filter((rod) => rod.arch);
+  const stemBase = Math.min(...stems.map((stem) => stem.z1));
   const hinted = rods.length > 0 || parts.some((p) => p.z1 !== null);
   if (hinted) {
     // 같은 높이 면이 겹치면 깜박이므로, 나중 도형(2D에서 위에 그린 것)을 아주 조금 올린다
@@ -346,6 +417,19 @@ function buildSolid(obj) {
       // 값을 빠뜨린 도형은 몸체 기둥이 되지 않게 맨 위 무늬로 붙인다
       const z1 = zFrac(p.z1 ?? 1) * H;
       const z0 = p.z1 === null ? z1 : Math.min(zFrac(p.z0 ?? 0) * H, z1);
+      const isPot = () => p.shapes.some((shape) => stems.some((stem) => covers(shape.getPoints(8), stem.points[0])));
+      if (stems.length && p.z1 !== null && z0 >= stemBase && !isPot()) {
+        p.shapes.forEach((shape) => {
+          const leaf = buildLeaf(shape, stems, z1 - z0, p.color);
+          if (leaf) group.add(leaf);
+        });
+        return;
+      }
+      const globe = lampGlobe(obj, p, z0, z1);
+      if (globe) {
+        group.add(globe);
+        return;
+      }
       const lift = i * 0.0006;
       const decal = z1 - z0 < DECAL_M;
       group.add(extrude(p.shapes, decal ? z1 + lift : z0, (decal ? z1 + DECAL_M : z1) + lift, p.color, p));
@@ -601,9 +685,17 @@ class Floorplan3D {
     const failedViews = new Set(this.data.views_failed || []);
 
     this.data.objects.forEach((obj) => {
-      // 문·창문은 3D에 세우지 않는다. 기본 상자 모양이 오히려 방을 어색하게 보이게 해서
+      // 문은 3D에 세우지 않는다. 기본 상자 모양이 오히려 방을 어색하게 보이게 해서
       // 위치 확인은 2D 평면도로 한다(배치 계산의 문 앞 비우기는 서버에서 그대로 한다)
-      if (obj.type === "door" || obj.type === "window") return;
+      if (obj.type === "door") return;
+      if (obj.type === "window") {
+        const base = Math.min(obj.base_m, this.data.room.ceiling_m);
+        const pane = buildWindow(obj.w_m, Math.min(obj.height_m, this.data.room.ceiling_m - base));
+        pane.position.set(obj.cx - w / 2, base, obj.cy - d / 2);
+        pane.rotation.y = -THREE.MathUtils.degToRad(obj.rotation_deg);
+        this.furnitureGroup.add(pane); // 고르거나 옮기지 않으므로 pickables에는 넣지 않는다
+        return;
+      }
       // 모양은 2D SVG 돌출(아래)이 기본이다. Gemini 부품 목록이 있으면 그것을 쓴다.
       // 손으로 짠 기본 모양은 없다. node는 고르기·끌기 판정용 상자로, 보이지 않는다
       const own = (this.data.object_parts || {})[obj.id];
