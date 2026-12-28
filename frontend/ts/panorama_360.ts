@@ -179,10 +179,32 @@ class Panorama360 {
     return hdr ?? photo;
   }
 
+  /** 사진 속 커튼 자리에 보이지 않는 벽을 세운다. 색은 안 칠하고 깊이만 남겨서, 뒤로 간 가구 대신 사진이 보인다 */
+  addOccluders(hems: PhotoPoint[][]): void {
+    const top = 2.6;
+    const strips = hems.map((hem) => {
+      const points = hem.map((point) => floorPoint(point, this.cameraHeight));
+      const positions = points.slice(1).flatMap(([bx, bz], i) => {
+        const [ax, az] = points[i];
+        return [ax, 0, az, bx, 0, bz, bx, top, bz, ax, 0, az, bx, top, bz, ax, top, az];
+      });
+      return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    });
+    if (!strips.length) return;
+    const wall = new THREE.Mesh(mergeGeometries(strips), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+    wall.renderOrder = -1; // 가구보다 먼저 깊이를 남겨야 가려진다
+    this.scene.add(wall);
+  }
+
   furnish(room: Room, light: THREE.Texture, data: SceneData): void {
     this.room = room;
     this.roomGroup.rotation.y = room.yaw;
     this.yaw = room.yaw;
+    if (this.camera.aspect < 1) {
+      // 세로로 긴 휴대폰은 좌우가 좁아 창만 보인다. 넓게, 더 내려다보며 시작한다
+      this.camera.fov = 90;
+      this.pitch = -0.62;
+    }
     this.guide = this.makeGuide();
     this.roomGroup.add(this.guide);
 
@@ -407,8 +429,22 @@ class Panorama360 {
     let drag: { x: number; y: number; item: Item | null; height: number; offset: THREE.Vector3 | null } | null = null;
 
     let pressed = { x: 0, y: 0 };
+    const touches = new Map<number, { x: number; y: number }>();
+    let spread = 0; // 두 손가락 사이 거리. 0이면 확대 중이 아니다
+    const measure = () => {
+      const [a, b] = [...touches.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
 
     canvas.addEventListener("pointerdown", (event) => {
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      canvas.setPointerCapture(event.pointerId);
+      if (touches.size === 2) {
+        drag = null;
+        spread = measure();
+      }
+      if (touches.size > 1) return;
+      spread = 0;
       pressed = { x: event.clientX, y: event.clientY };
       this.aim(event);
       const item = this.pick();
@@ -416,9 +452,16 @@ class Panorama360 {
       const hitY = item ? this.raycaster.intersectObject(item.group, true)[0].point.y : 0;
       const start = item ? this.pointAt(hitY) : null;
       drag = { x: event.clientX, y: event.clientY, item, height: hitY, offset: item && start ? item.group.position.clone().sub(start) : null };
-      canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
+      if (touches.has(event.pointerId)) touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (spread) {
+        if (touches.size !== 2) return;
+        const next = Math.max(measure(), 1);
+        this.look(this.yaw, this.pitch, this.camera.fov * (spread / next));
+        spread = next;
+        return;
+      }
       if (!drag) {
         if (this.onCorner) return;
         this.aim(event);
@@ -444,10 +487,14 @@ class Panorama360 {
       drag.x = event.clientX;
       drag.y = event.clientY;
     });
-    const end = () => { drag = null; };
+    const end = (event: PointerEvent) => {
+      drag = null;
+      touches.delete(event.pointerId);
+    };
     canvas.addEventListener("pointerup", (event) => {
       const onFurniture = Boolean(drag?.item);
-      end();
+      end(event);
+      if (spread) return; // 확대하던 손가락을 떼는 것은 누르기가 아니다
       if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) return;
       if (!this.onCorner) {
         if (!onFurniture) this.select(null);
@@ -471,6 +518,7 @@ interface PageData {
   hdr: string | null;
   camera_height: number;
   corners: PhotoPoint[] | null;
+  occluders: PhotoPoint[][];
 }
 
 const CORNER_STEPS = [
@@ -520,6 +568,7 @@ async function init(): Promise<void> {
     const data: SceneData = inline
       ? JSON.parse(inline.textContent ?? "")
       : await (await fetch(host.dataset.sampleUrl!)).json();
+    viewer.addOccluders(page.occluders);
     viewer.furnish(room, light, data);
     const size = `방 크기 약 ${(room.right - room.left).toFixed(1)}m × ${(room.back - room.front).toFixed(1)}m.`;
     let help = viewer.furnitureCount

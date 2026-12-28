@@ -11,6 +11,10 @@
     overflow: hidden;
     background: #e8e4dc;
   }
+  /* 사진 위에서는 손가락이 시선을 돌리므로, 화면을 내릴 자리를 위아래에 남긴다 */
+  @media (max-width: 767px) {
+    #panorama360Box { height: 58vh; }
+  }
 </style>
 
 <div class="container">
@@ -20,19 +24,6 @@
     {% if uploaded %}올린 360° 사진{% else %}기본 빈방 사진{% endif %}에 놓습니다.
   </p>
 
-  <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end mb-3">
-    <div class="col-md-6">
-      <label for="panoramaPhoto" class="form-label small">빈집 360° 사진 (가로:세로 2:1, JPG/PNG)</label>
-      <input type="file" class="form-control form-control-sm" id="panoramaPhoto" name="photo" accept=".jpg,.jpeg,.png" required>
-    </div>
-    <div class="col-md-3">
-      <label for="panoramaHeight" class="form-label small">카메라 높이 (m)</label>
-      <input type="number" class="form-control form-control-sm" id="panoramaHeight" name="camera_height" value="1.5" min="0.5" max="3" step="0.01" required>
-    </div>
-    <div class="col-md-3">
-      <button type="submit" class="btn btn-sm btn-dark">사진 올리기</button>
-    </div>
-  </form>
   {% if error %}<p class="text-danger" role="alert">{{ error }}</p>{% endif %}
 
   {% if panorama_data.corners %}
@@ -50,6 +41,23 @@
     class="border mb-3"
     data-sample-url="{{ url_for('static', filename='panorama/sample_scene.json') }}"
   ></div>
+
+  <details class="mb-3"{% if error %} open{% endif %}>
+    <summary class="small mb-2">내 360° 사진으로 바꾸기</summary>
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end mb-3">
+      <div class="col-md-6">
+        <label for="panoramaPhoto" class="form-label small">빈집 360° 사진 (가로:세로 2:1, JPG/PNG)</label>
+        <input type="file" class="form-control form-control-sm" id="panoramaPhoto" name="photo" accept=".jpg,.jpeg,.png" required>
+      </div>
+      <div class="col-md-3">
+        <label for="panoramaHeight" class="form-label small">카메라 높이 (m)</label>
+        <input type="number" class="form-control form-control-sm" id="panoramaHeight" name="camera_height" value="1.5" min="0.5" max="3" step="0.01" required>
+      </div>
+      <div class="col-md-3">
+        <button type="submit" class="btn btn-sm btn-dark">사진 올리기</button>
+      </div>
+    </form>
+  </details>
 
   {% if scene_3d %}
   <div class="d-flex justify-content-between">

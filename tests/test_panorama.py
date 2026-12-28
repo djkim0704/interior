@@ -29,10 +29,15 @@ class PanoramaPageTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.get_data(as_text=True)
 
+    @staticmethod
+    def _data(html: str) -> dict:
+        return json.loads(html.split('id="panorama360Data">')[1].split("</script>")[0])
+
     def test_without_layout_uses_the_sample(self) -> None:
         html = self._get()
         self.assertNotIn('id="panorama360Scene"', html)
         self.assertIn("sample_scene.json", html)
+        self.assertEqual(len(self._data(html)["occluders"]), 2)
 
     def test_saved_layout_is_embedded(self) -> None:
         layout = scene_graph.from_analysis({"room": {"aspect_ratio_width_to_depth": 1.0}, "objects": [
