@@ -207,6 +207,17 @@ class PhotoRelationTests(unittest.TestCase):
         _by_id(graph)["lamp"]["source"] = "user"
         self.assertEqual(_by_id(placement_solver.solve(graph))["lamp"]["cx"], 2.5)
 
+    def test_bed_makes_room_when_nightstand_is_not_on_a_wall(self) -> None:
+        graph = self._bedroom()
+        objects = _by_id(graph)
+        objects["bed"].update(cx=1.72, cy=2.4, wall="none", relations=[])
+        objects["stand"].update(cx=2.4, cy=1.5, wall="none")
+        objects = _by_id(placement_solver.solve(graph))
+        bed, stand, wardrobe = objects["bed"], objects["stand"], objects["wardrobe"]
+        self.assertGreaterEqual(stand["cx"] - stand["w_m"] / 2, bed["cx"] + bed["w_m"] / 2 - 1e-6)
+        self.assertLessEqual(stand["cx"] + stand["w_m"] / 2, wardrobe["cx"] - wardrobe["d_m"] / 2 + 0.01)  # 이보다 작은 겹침은 접촉으로 본다
+        self.assertGreaterEqual(bed["w_m"], 1.86 * 0.9 - 1e-6)
+
     def test_first_pass_keeps_relation_without_pulling_furniture_together(self) -> None:
         base = {"width": 0.2, "depth": 0.2, "wall_anchors": []}
         layout = solve_layout({"objects": [

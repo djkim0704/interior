@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildSolid } from "./floorplan_3d.js";
-import { clampToRoom, floorPoint, halfExtents, placeInRoom, roomFromCorners, } from "./panorama_math.js";
+import { clampToRoom, floorPoint, halfExtents, placeInRoom, restsOn, roomFromCorners, } from "./panorama_math.js";
 const LIGHT_HEIGHT = 2.1;
 /** 가구 하나를 이루는 여러 도형을 표면이 같은 것끼리 하나로 합쳐 그리기 횟수를 줄인다 */
 function mergeByMaterial(solid) {
@@ -318,15 +318,30 @@ class Panorama360 {
         this.requestRender();
         this.onSelect(item && item.obj);
     }
+    /** 이 가구 위에 올려 둔 물건. 협탁을 옮기면 위의 조명도 따라간다 */
+    riders(item) {
+        const at = ({ obj, group }) => ({ obj, x: group.position.x, z: group.position.z });
+        return this.items.filter((other) => other !== item && restsOn(at(other), at(item)));
+    }
     /** 고른 가구를 위에서 봐서 시계방향으로 90° 돌린다. 벽을 뚫게 되면 방 안으로 민다 */
     rotateSelected() {
         if (!this.selected)
             return;
         const { obj, group } = this.selected;
-        obj.rotation_deg = (obj.rotation_deg + 90) % 360;
-        group.rotation.y = -THREE.MathUtils.degToRad(obj.rotation_deg);
-        const [x, z] = clampToRoom(group.position.x, group.position.z, halfExtents(obj), this.room);
+        const riders = this.riders(this.selected);
+        const from = group.position.clone();
+        const turn = (item) => {
+            item.obj.rotation_deg = (item.obj.rotation_deg + 90) % 360;
+            item.group.rotation.y = -THREE.MathUtils.degToRad(item.obj.rotation_deg);
+        };
+        turn(this.selected);
+        const [x, z] = clampToRoom(from.x, from.z, halfExtents(obj), this.room);
         group.position.set(x, obj.base_m, z);
+        riders.forEach((rider) => {
+            const p = rider.group.position;
+            turn(rider);
+            p.set(x - (p.z - from.z), p.y, z + (p.x - from.x));
+        });
         this.renderer.shadowMap.needsUpdate = true;
         this.requestRender();
     }
@@ -419,7 +434,7 @@ class Panorama360 {
                 this.select(item);
             const hitY = item ? this.raycaster.intersectObject(item.group, true)[0].point.y : 0;
             const start = item ? this.pointAt(hitY) : null;
-            drag = { x: event.clientX, y: event.clientY, item, height: hitY, offset: item && start ? item.group.position.clone().sub(start) : null };
+            drag = { x: event.clientX, y: event.clientY, item, riders: item ? this.riders(item) : [], height: hitY, offset: item && start ? item.group.position.clone().sub(start) : null };
         });
         canvas.addEventListener("pointermove", (event) => {
             if (touches.has(event.pointerId))
@@ -448,7 +463,11 @@ class Panorama360 {
                     return;
                 const { obj, group } = drag.item;
                 const [x, z] = clampToRoom(point.x + drag.offset.x, point.z + drag.offset.z, halfExtents(obj), this.room);
-                group.position.set(x, obj.base_m, z);
+                const [dx, dz] = [x - group.position.x, z - group.position.z];
+                [drag.item, ...drag.riders].forEach((moved) => {
+                    moved.group.position.x += dx;
+                    moved.group.position.z += dz;
+                });
                 this.renderer.shadowMap.needsUpdate = true;
                 this.requestRender();
                 return;

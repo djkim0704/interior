@@ -334,6 +334,37 @@ def _side_flips(obj: dict[str, Any], cx: float, others: Iterable[dict[str, Any]]
     return flips
 
 
+def _bedside_pairs(floor: list[dict[str, Any]]) -> Iterator[tuple[dict[str, Any], dict[str, Any], int]]:
+    """(협탁, 침대, 사진에서 협탁이 있던 쪽: 오른쪽 1·왼쪽 -1). 옆으로 누운 침대는 좌우가 침대 옆이 아니라 뺀다."""
+    beds = {str(o.get("id")): o for o in floor if o.get("type") == "bed" and round(float(o.get("rotation_deg") or 0.0)) % 180 == 0}
+    for stand in floor:
+        for relation in stand.get("relations") or [] if stand.get("type") == "nightstand" else []:
+            side = {"right_of": 1, "left_of": -1}.get(relation.get("type")) if isinstance(relation, dict) else None
+            if side and str(relation.get("target")) in beds:
+                yield stand, beds[str(relation["target"])], side
+                break
+
+
+def _bed_with_stand(
+    bed: dict[str, Any], stand: dict[str, Any], side: int, room: dict[str, Any],
+    cost: Callable[[dict[str, Any], np.ndarray], float],
+) -> tuple[float, tuple[float, float], tuple[float, float]] | None:
+    """협탁이 옆에 들어가는 가장 가까운 침대 자리. (침대 배율, 침대 위치, 협탁 위치), 없으면 None."""
+    head = -1 if round(float(bed.get("rotation_deg") or 0.0)) % 360 == 0 else 1
+    stand_w, stand_d = scene_graph.plan_extent(stand)
+    # 앞에서 이미 줄었을 수 있어 여기서는 10%까지만 줄인다
+    for scale in (1.0, *SHRINK_STEPS[:2]):
+        trial = {**bed, "w_m": float(bed["w_m"]) * scale, "d_m": float(bed["d_m"]) * scale}
+        bed_w, bed_d = scene_graph.plan_extent(trial)
+        for cx, cy in _candidates(trial, room, NEAR_SHIFT_M):
+            spot = (cx + side * (bed_w + stand_w) / 2, cy + head * (bed_d - stand_d) / 2)
+            if math.dist(spot, _clamp_inside(stand, *spot, room)) > 1e-6:
+                continue
+            if cost(trial, _corners(trial, cx, cy)) == 0.0 and cost(stand, _corners(stand, *spot)) == 0.0:
+                return scale, (cx, cy), spot
+    return None
+
+
 def _line_up_on_walls(floor: list[dict[str, Any]], room: dict[str, Any], can_move: Callable[[dict[str, Any]], bool]) -> None:
     """한 벽에 나란히 선 가구를 순서를 지키며 겹치지 않게 민다. 자리가 모자라면 그대로 둔다."""
     for wall in scene_graph.WALLS:
@@ -531,6 +562,30 @@ def solve(
             )
         else:
             record(obj, before, "collision")
+
+    # 협탁이 사진에서 있던 쪽 침대 옆에 못 들어갔으면, 침대를 조금 옮기거나 줄여 자리를 낸다
+    for stand, bed, side in _bedside_pairs(floor):
+        half = scene_graph.plan_extent(bed)[0] / 2 + scene_graph.plan_extent(stand)[0] / 2
+        if not can_move(stand) or not can_move(bed) or (float(stand["cx"]) - float(bed["cx"])) * side >= half - 0.01:
+            continue
+        kept = placed
+        placed = [(o, p) for o, p in kept if o is not stand and o is not bed]
+        spot = _bed_with_stand(bed, stand, side, room, collision_cost)
+        if spot is None:
+            placed = kept
+            continue
+        for obj, (cx, cy) in zip((bed, stand), spot[1:]):
+            before = (float(obj["cx"]), float(obj["cy"]))
+            obj["cx"], obj["cy"] = cx, cy
+            record(obj, before, "bedside")
+        if spot[0] < 1.0:
+            size = [round(float(bed[k]), 3) for k in ("w_m", "d_m")]
+            bed["w_m"], bed["d_m"] = float(bed["w_m"]) * spot[0], float(bed["d_m"]) * spot[0]
+            adjustments.append(
+                {"object_id": bed.get("id"), "reason": "bedside_resize", "units": "m", "scale": spot[0], "from_size": size,
+                 "to_size": [round(float(bed[k]), 3) for k in ("w_m", "d_m")]}
+            )
+        placed += [(bed, _corners(bed)), (stand, _corners(stand))]
 
     # 3) 동선 확보
     if walkway:
