@@ -84,6 +84,14 @@ class CalibrationTests(unittest.TestCase):
         room = scene_graph.calibrate_room(0.8, [], depth_m=4.0)
         self.assertAlmostEqual(room["width_m"], 3.2, places=3)
 
+    def test_raised_object_read_on_a_wall_hangs_on_it(self) -> None:
+        def fan(**extra):
+            return {"id": "f", "type": "unknown", "cx": 0.5, "cy": 1.0, "w_m": 0.4, "d_m": 0.2, "rotation_deg": 90.0, "wall": "left", "base_m": 1.2, **extra}
+
+        graph = {"room": {"width_m": 3.0, "depth_m": 4.0}, "objects": [fan(), fan(base_m=0.4), fan(source="user"), fan(wall="none"), fan(wall="right")]}
+        scene_graph._place_wall_mounted(graph)
+        self.assertEqual([(o["cx"], o["rotation_deg"]) for o in graph["objects"]], [(0.1, 270.0), (0.5, 90.0), (0.5, 90.0), (0.5, 90.0), (2.9, 90.0)])
+
     def test_wall_mounted_long_side_runs_along_wall_and_is_thin(self) -> None:
         analysis = _analysis()
         # 분석기가 TV의 긴 변을 벽과 수직으로 준 경우

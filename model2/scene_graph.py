@@ -120,6 +120,9 @@ WALL_FACING_TYPES = {
 # 벽걸이 객체의 최대 두께(m). 3D가 벽에서 WALL_GAP_M 떨어진 곳에 중심을 두므로
 # 이보다 두꺼우면 벽을 뚫고 나간다.
 WALL_MOUNTED_MAX_DEPTH_M = 0.08
+# 벽에 붙었다고 읽힌 물건의 밑면이 이보다 높으면 받쳐 줄 가구가 없다. 벽 선풍기·벽등처럼
+# 종류 목록에 없는 것도 벽에 붙인다. 안 붙이면 3D에서 공중에 뜬다
+WALL_HUNG_MIN_BASE_M = 1.0
 
 # ---------------------------------------------------------------- 기본 도구
 
@@ -414,6 +417,16 @@ def _origin(obj: dict[str, Any]) -> dict[str, float]:
     }
 
 
+def _hang_on_wall(obj: dict[str, Any], wall: str, W: float, D: float) -> None:
+    """두께는 그대로 두고 등을 벽에 댄다."""
+    obj["rotation_deg"] = WALL_ROTATION[wall]
+    half = float(obj["d_m"]) / 2
+    if wall in ("top", "bottom"):
+        obj["cy"] = half if wall == "top" else D - half
+    else:
+        obj["cx"] = half if wall == "left" else W - half
+
+
 def _place_wall_mounted(graph: dict[str, Any]) -> None:
     """문·창 같은 벽걸이 객체를 벽면에 붙인다.
 
@@ -422,9 +435,11 @@ def _place_wall_mounted(graph: dict[str, Any]) -> None:
     """
     W, D = graph["room"]["width_m"], graph["room"]["depth_m"]
     for obj in graph["objects"]:
-        if obj["type"] not in WALL_MOUNTED_TYPES:
-            continue
         wall = obj.get("wall")
+        if obj["type"] not in WALL_MOUNTED_TYPES:
+            if wall in WALLS and obj.get("source") != "user" and float(obj.get("base_m") or 0) >= WALL_HUNG_MIN_BASE_M:
+                _hang_on_wall(obj, wall, W, D)
+            continue
         # 사용자가 직접 옮긴 벽걸이(거울을 다른 벽으로 옮기는 등)는 놓은 자리에서
         # 가장 가까운 벽에 붙인다. 원래 벽으로 되돌리면 사용자의 의도를 무시하게 된다.
         if wall not in WALLS or obj.get("source") == "user":
